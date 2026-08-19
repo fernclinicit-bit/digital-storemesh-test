@@ -1,0 +1,75 @@
+services:
+  db:
+    image: postgres:15.2-alpine
+    container_name: storemesh_db
+    environment:
+      POSTGRES_DB: storemesh_db
+      POSTGRES_USER: storemesh_user
+      POSTGRES_PASSWORD: storemesh_password
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - storemesh-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U storemesh_user -d storemesh_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: always
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: storemesh_backend
+    environment:
+      DB_NAME: storemesh_db
+      DB_USER: storemesh_user
+      DB_PASSWORD: storemesh_password
+      DB_HOST: db
+      DB_PORT: 5432
+      DJANGO_SECRET_KEY: django-insecure-storemesh-secret-key-production-ready
+      DJANGO_DEBUG: "True"
+      RUNNING_IN_DOCKER: "True"
+    volumes:
+      - django_static:/app/staticfiles
+    networks:
+      - storemesh-network
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: always
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: storemesh_frontend
+    networks:
+      - storemesh-network
+    restart: always
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: storemesh_nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - django_static:/usr/share/nginx/html/static:ro
+    networks:
+      - storemesh-network
+    depends_on:
+      - backend
+      - frontend
+    restart: always
+
+networks:
+  storemesh-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  django_static:
+    driver: local
